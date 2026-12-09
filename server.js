@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT,
 CREATE TABLE IF NOT EXISTS apps(uid INTEGER,oid INTEGER,status TEXT DEFAULT 'applied',created INTEGER,PRIMARY KEY(uid,oid));`);
 try{db.exec("ALTER TABLE users ADD COLUMN role TEXT DEFAULT 'user'")}catch{}
 try{db.exec("ALTER TABLE users ADD COLUMN track TEXT")}catch{}
+try{db.exec("ALTER TABLE users ADD COLUMN photo TEXT")}catch{}
 db.exec(`CREATE TABLE IF NOT EXISTS posts(id INTEGER PRIMARY KEY AUTOINCREMENT,uid INTEGER,track TEXT,title TEXT,body TEXT,created INTEGER,pin INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS replies(id INTEGER PRIMARY KEY AUTOINCREMENT,pid INTEGER,uid INTEGER,body TEXT,created INTEGER);
 CREATE TABLE IF NOT EXISTS plikes(pid INTEGER,uid INTEGER,PRIMARY KEY(pid,uid));
@@ -48,7 +49,7 @@ const hits=new Map();
 function limit(key,max,ms){const n=Date.now(),a=(hits.get(key)||[]).filter(x=>n-x<ms);if(a.length>=max)throw new HE(429,'rate');a.push(n);hits.set(key,a)}
 setInterval(()=>{const n=Date.now();for(const[k,a]of hits){if(!a.some(x=>n-x<9e5))hits.delete(k)}db.prepare('DELETE FROM sessions WHERE exp<?').run(n)},6e5).unref();
 const cookie=(req,k)=>{const m=(req.headers.cookie||'').split(/;\s*/).find(x=>x.startsWith(k+'='));return m?m.slice(k.length+1):null};
-function user(req){const t=cookie(req,'sid');if(!t)return null;return db.prepare('SELECT u.id,u.name,u.email,u.domain,u.role,u.track FROM sessions s JOIN users u ON u.id=s.uid WHERE s.th=? AND s.exp>?').get(sha(t),Date.now())||null}
+function user(req){const t=cookie(req,'sid');if(!t)return null;return db.prepare('SELECT u.id,u.name,u.email,u.domain,u.role,u.track,u.photo FROM sessions s JOIN users u ON u.id=s.uid WHERE s.th=? AND s.exp>?').get(sha(t),Date.now())||null}
 function login(res,uid){const t=crypto.randomBytes(32).toString('hex');db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(sha(t),uid,Date.now()+30*864e5);res.setHeader('Set-Cookie',`sid=${t}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30*86400}${E.NODE_ENV==='production'?'; Secure':''}`)}
 const str=(v,min,max)=>{if(typeof v!=='string')throw new HE(400,'invalid');v=v.trim();if(v.length<min||v.length>max)throw new HE(400,'invalid');return v};
 const need=(req,adm)=>{const u=user(req);if(!u)throw new HE(401,'auth');if(adm&&u.role!=='admin')throw new HE(403,'auth');return u};
@@ -113,15 +114,15 @@ Object.assign(R,{
 });
 // ---------- community (v2 feature) ----------
 const COM={
- posts:db.prepare("SELECT p.id,p.uid,p.title,p.body,p.created,p.pin,u.name FROM posts p JOIN users u ON u.id=p.uid WHERE p.track=? ORDER BY p.pin DESC,p.id DESC LIMIT 60"),
- one:db.prepare("SELECT p.id,p.uid,p.track,p.title,p.body,p.created,p.pin,u.name FROM posts p JOIN users u ON u.id=p.uid WHERE p.id=?"),
+ posts:db.prepare("SELECT p.id,p.uid,p.title,p.body,p.created,p.pin,u.name,u.photo FROM posts p JOIN users u ON u.id=p.uid WHERE p.track=? ORDER BY p.pin DESC,p.id DESC LIMIT 60"),
+ one:db.prepare("SELECT p.id,p.uid,p.track,p.title,p.body,p.created,p.pin,u.name,u.photo FROM posts p JOIN users u ON u.id=p.uid WHERE p.id=?"),
  nposts:db.prepare("SELECT track,count(*) c FROM posts GROUP BY track"),
  nmem:db.prepare("SELECT track,count(*) c FROM users WHERE track IS NOT NULL GROUP BY track"),
  nrep:db.prepare("SELECT count(*) c FROM replies WHERE pid=?"),
  nlike:db.prepare("SELECT count(*) c FROM plikes WHERE pid=?"),
  liked:db.prepare("SELECT 1 FROM plikes WHERE pid=? AND uid=?"),
- thread:db.prepare("SELECT r.id,r.uid,r.body,r.created,u.name FROM replies r JOIN users u ON u.id=r.uid WHERE r.pid=? ORDER BY r.id LIMIT 300")};
-const comPost=(p,uid)=>({id:p.id,title:p.title,body:p.body,created:p.created,pin:p.pin,name:p.name,replies:COM.nrep.get(p.id).c,likes:COM.nlike.get(p.id).c,liked:!!COM.liked.get(p.id,uid),mine:p.uid===uid});
+ thread:db.prepare("SELECT r.id,r.uid,r.body,r.created,u.name,u.photo FROM replies r JOIN users u ON u.id=r.uid WHERE r.pid=? ORDER BY r.id LIMIT 300")};
+const comPost=(p,uid)=>({id:p.id,title:p.title,body:p.body,created:p.created,pin:p.pin,name:p.name,photo:p.photo||null,replies:COM.nrep.get(p.id).c,likes:COM.nlike.get(p.id).c,liked:!!COM.liked.get(p.id,uid),mine:p.uid===uid});
 Object.assign(R,{
 'GET community':async(req)=>{
  const q=new URL(req.url,'http://x').searchParams,u=user(req),uid=u?u.id:-1,sel=q.get('t');
@@ -131,7 +132,7 @@ Object.assign(R,{
  const out={track,tracks:TRACKS.map(t=>({t,posts:pc[t]||0,members:mc[t]||0})),posts,me:u?{id:u.id,name:u.name,track:u.track||null}:null};
  const pid=+(q.get('p')||0);
  if(pid){const p=posts.find(x=>x.id===pid)||(()=>{const r=COM.one.get(pid);return r?{...comPost(r,uid),track:r.track}:null})();
-  if(p)out.post={...p,thread:COM.thread.all(pid).map(r=>({id:r.id,body:r.body,created:r.created,name:r.name,mine:r.uid===uid}))}}
+  if(p)out.post={...p,thread:COM.thread.all(pid).map(r=>({id:r.id,body:r.body,created:r.created,name:r.name,photo:r.photo||null,mine:r.uid===uid}))}}
  return out},
 'POST community/post':async(req,res,b)=>{const u=need(req);limit('cp'+u.id,12,6e5);
  const track=trk(b.track),title=str(b.title,4,120),body=str(b.body,10,4000);
@@ -148,6 +149,12 @@ Object.assign(R,{
  const had=COM.liked.get(pid,u.id);
  if(had)db.prepare('DELETE FROM plikes WHERE pid=? AND uid=?').run(pid,u.id);else db.prepare('INSERT OR IGNORE INTO plikes VALUES(?,?)').run(pid,u.id);
  return{liked:!had,likes:COM.nlike.get(pid).c}},
+'POST photo':async(req,res,b)=>{const u=need(req);limit('ph'+u.id,20,6e5);
+ const d=typeof b.data==='string'?b.data:'';
+ if(!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]{100,}$/.test(d))throw new HE(400,'invalid');
+ if(d.length>400000)throw new HE(413,'invalid');
+ db.prepare('UPDATE users SET photo=? WHERE id=?').run(d,u.id);return{photo:d}},
+'DELETE photo':async(req)=>{const u=need(req);db.prepare('UPDATE users SET photo=NULL WHERE id=?').run(u.id);return{ok:1}},
 'POST community/join':async(req,res,b)=>{const u=need(req);const track=trk(b.track);db.prepare('UPDATE users SET track=? WHERE id=?').run(track,u.id);return{ok:1,track}},
 'POST community/delete':async(req,res,b)=>{const u=need(req);const id=num(b.id,1,1e9);
  const p=db.prepare('SELECT uid FROM posts WHERE id=?').get(id);if(!p)throw new HE(404,'notfound');
