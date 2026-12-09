@@ -149,7 +149,7 @@ h1 em,.big{background:linear-gradient(100deg,var(--a1),var(--a2) 60%,var(--a3));
 :root:not([data-theme=dark]) .hv .card{background:#fff}
 
 /* ===== community (v2) ===== */
-.cav{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;flex:none;background:linear-gradient(135deg,var(--pri),var(--pri2));color:#fff;font-weight:700;font-size:1.05rem;box-shadow:0 6px 14px -8px var(--pri)}
+.cav{width:38px;height:38px;object-fit:cover;border-radius:50%;display:grid;place-items:center;flex:none;background:linear-gradient(135deg,var(--pri),var(--pri2));color:#fff;font-weight:700;font-size:1.05rem;box-shadow:0 6px 14px -8px var(--pri)}
 .ph{align-items:center;gap:10px;flex-wrap:nowrap}
 .post{cursor:pointer}
 .post:hover{border-color:var(--pri);transform:translateY(-2px)}
